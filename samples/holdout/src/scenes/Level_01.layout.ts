@@ -28,8 +28,6 @@ export interface Level_01Layout {
   zombie_3: Zombie;
   /** "Robot" — an instance of the Robot prefab. */
   robot: Robot;
-  /** "Barrel" — an instance of the Barrel prefab. */
-  barrel: Barrel;
   /** "Barrel 2" — an instance of the Barrel prefab. */
   barrel_2: Barrel;
   /** "Barrel 3" — an instance of the Barrel prefab. */
@@ -40,8 +38,6 @@ export interface Level_01Layout {
   barrel_5: Barrel;
   /** "Barrel 6" — an instance of the Barrel prefab. */
   barrel_6: Barrel;
-  /** "Barrel 7" — an instance of the Barrel prefab. */
-  barrel_7: Barrel;
   /** "Crate" */
   crate: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody;
   /** "Crate 2" */
@@ -177,12 +173,9 @@ export function createLevel_01(scene: Phaser.Scene): Level_01Layout {
   const robot = new Robot(scene, 2336, 1696);
   robot.setName("Robot").setDepth(3);
   robot.speed = 36;
-  const barrel = new Barrel(scene, 1120, 480);
-  barrel.setName("Barrel").setDepth(3);
-  barrel.health = 1;
   const barrel_2 = new Barrel(scene, 1440, 1440);
   barrel_2.setName("Barrel 2").setDepth(3);
-  const barrel_3 = new Barrel(scene, 608, 1120);
+  const barrel_3 = new Barrel(scene, 673, 1184);
   barrel_3.setName("Barrel 3").setDepth(3);
   const barrel_4 = new Barrel(scene, 1952, 800);
   barrel_4.setName("Barrel 4").setDepth(3);
@@ -190,8 +183,6 @@ export function createLevel_01(scene: Phaser.Scene): Level_01Layout {
   barrel_5.setName("Barrel 5").setDepth(3);
   const barrel_6 = new Barrel(scene, 2208, 1184);
   barrel_6.setName("Barrel 6").setDepth(3);
-  const barrel_7 = new Barrel(scene, 1184, 480);
-  barrel_7.setName("Barrel 7").setDepth(3);
   const crate = scene.physics.add.sprite(1408, 544, "tiles", "19");
   crate.setName("Crate").setDepth(3);
   const crate_2 = scene.physics.add.sprite(1456, 544, "tiles", "19");
@@ -268,7 +259,7 @@ export function createLevel_01(scene: Phaser.Scene): Level_01Layout {
   enemyGroup.addMultiple([zombie, zombie_2, zombie_3, robot]);
   const bulletGroup = scene.physics.add.group({ allowGravity: false });
   const barrelGroup = scene.physics.add.group({ allowGravity: false, immovable: true, frictionX: 1 });
-  barrelGroup.addMultiple([barrel, barrel_2, barrel_3, barrel_4, barrel_5, barrel_6, barrel_7]);
+  barrelGroup.addMultiple([barrel_2, barrel_3, barrel_4, barrel_5, barrel_6]);
   const coverGroup = scene.physics.add.group({ allowGravity: false, immovable: true, frictionX: 1 });
   coverGroup.addMultiple([crate, crate_2, crate_3, crate_4, crate_4_2, crate_4_3, crate_4_4, crate_5]);
 
@@ -323,13 +314,11 @@ export function createLevel_01(scene: Phaser.Scene): Level_01Layout {
     zombie_2,
     zombie_3,
     robot,
-    barrel,
     barrel_2,
     barrel_3,
     barrel_4,
     barrel_5,
     barrel_6,
-    barrel_7,
     crate,
     crate_2,
     crate_3,

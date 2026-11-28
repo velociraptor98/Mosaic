@@ -2,36 +2,30 @@ import { useState } from "react";
 import {
   canInherit,
   getPath,
-  isOverridden,
   resolvePrefab,
   variantDepth,
 } from "../../shared/prefabs";
 import { prefabUsage } from "../../shared/propagate";
 import { exposureCatalog, partsOf, type ExposureEntry } from "../store/exposure";
 import { prefabFilePath } from "../store/project";
-import { useEditor, useScripts, useStoreVersion } from "./context";
+import { useEditor, useScripts } from "./context";
+import { Section } from "./Section";
+import type { SceneObject } from "../../shared/types";
 
 /**
- * The Prefab tab, which shows one of three things depending on what you are
- * looking at:
+ * The prefab parts of the Inspector:
  *
  *   - a prefab document open  -> its contents, its contract, its variants
- *   - an instance selected    -> what it inherits and what it claims
- *   - a plain object selected -> the offer to promote it
+ *   - an instance selected    -> what it inherits and what it overrides
+ *
+ * A plain object shows nothing here; promoting one is a button beside Delete.
  */
-export function PrefabPanel() {
-  const { store, workspace } = useEditor();
-  useStoreVersion(store);
-  useScripts(workspace.scripts);
-
-  if (store.prefabDoc) return <DefinitionView />;
-  return <InstanceView />;
-}
 
 // ---------------------------------------------------------------- definition
 
-function DefinitionView() {
-  const { store } = useEditor();
+export function DefinitionView() {
+  const { store, workspace } = useEditor();
+  useScripts(workspace.scripts);
   const doc = store.prefabDoc!;
   const resolved = store.prefabDocResolved();
   const [section, setSection] = useState<"contents" | "expose" | "variants">("contents");
@@ -43,8 +37,6 @@ function DefinitionView() {
 
   return (
     <div className="stack">
-      <div className="kicker">{doc.base ? "VARIANT" : "PREFAB"}</div>
-      <h3 className="panel-title">{doc.name}</h3>
       <div className="kv">
         <span>File</span>
         <code>{prefabFilePath(doc.name, store.project.config.paths)}</code>
@@ -313,45 +305,20 @@ function VariantsSection() {
  * PLACE — what a level may say about one copy. Only exposed fields are
  * editable here; everything else is edited in the prefab document.
  */
-function InstanceView() {
-  const { store, openDialog } = useEditor();
-  const selection = store.selection;
-
-  if (!selection.length) {
-    return (
-      <div className="stack">
-        <div className="empty">Nothing selected.</div>
-        <div className="section-title">Prefabs in this project</div>
-        {store.project.prefabs.length === 0 && <div className="hint">None yet.</div>}
-        {store.project.prefabs.map((prefab) => (
-          <div key={prefab.name} className="variant-row">
-            <span className="glyph">{prefab.base ? "◈" : "◆"}</span>
-            <span className="name">{prefab.name}</span>
-            <span className="meta">
-              {prefab.base ? `variant of ${prefab.base}` : `${prefab.exposed.length} exposed`}
-            </span>
-            <button className="mini" onClick={() => store.openPrefab(prefab.name)}>
-              edit
-            </button>
-          </div>
-        ))}
-      </div>
-    );
-  }
-
-  const obj = selection[0];
+/** What an instance inherits and what it overrides. Nothing for a plain object. */
+export function PrefabSection({ obj }: { obj: SceneObject }) {
+  const { store } = useEditor();
+  if (!obj.prefab) return null;
   const prefab = resolvePrefab(store.project, obj.prefab);
+  const overrides = Object.entries(obj.overrides ?? {});
 
-  if (obj.prefab && !prefab) {
+  if (!prefab) {
     return (
-      <div className="stack">
+      <Section id="prefab" title="Prefab">
         <div className="banner error">
-          The definition for <code>{obj.prefab}</code> is missing. This instance keeps its position
-          and its overrides — nothing has been thrown away — and draws as a placeholder until the
-          file comes back.
+          <code>{obj.prefab}</code> is missing. Its overrides are kept.
         </div>
-        <div className="section-title">Overrides held for it</div>
-        {Object.entries(obj.overrides ?? {}).map(([path, value]) => (
+        {overrides.map(([path, value]) => (
           <div key={path} className="override-row">
             <code>{path}</code>
             <span>{JSON.stringify(value)}</span>
@@ -360,32 +327,28 @@ function InstanceView() {
         <button className="ghost" onClick={() => store.unpackInstance(obj.id)}>
           Unpack into a plain object
         </button>
-      </div>
+      </Section>
     );
   }
 
-  if (!prefab) {
-    return (
-      <div className="stack">
-        <div className="empty">{selection.length} plain object(s) selected.</div>
-        <button className="primary" onClick={() => openDialog("prefab")}>
-          Create prefab from selection…
-        </button>
-      </div>
-    );
-  }
-
-  const overrides = Object.entries(obj.overrides ?? {});
   const usage = prefabUsage(store.project, prefab.chain[0]);
   const total = usage.reduce((n, u) => n + u.count, 0);
 
   return (
-    <div className="stack">
-      <div className="kicker">INSTANCE</div>
-      <h3 className="panel-title">{obj.name}</h3>
+    <Section
+      id="prefab"
+      title="Prefab"
+      aside={
+        <button className="mini add" title="Edit the definition" onClick={() => store.openPrefab(prefab.name)}>
+          Edit ◆
+        </button>
+      }
+    >
       <div className="kv">
-        <span>Definition</span>
-        <code>{prefabFilePath(prefab.name, store.project.config.paths)}</code>
+        <span>File</span>
+        <code title={`${total} instance(s) in ${usage.length} scene(s)`}>
+          {prefabFilePath(prefab.name, store.project.config.paths)}
+        </code>
       </div>
       {prefab.chain.length > 1 && (
         <div className="kv">
@@ -393,34 +356,6 @@ function InstanceView() {
           <code>{prefab.chain.join(" → ")}</code>
         </div>
       )}
-      <div className="kv">
-        <span>Family</span>
-        <code>
-          {total} instance(s) across {usage.length} scene(s)
-        </code>
-      </div>
-
-      <button className="ghost" onClick={() => store.openPrefab(prefab.name)}>
-        ◆ Edit prefab definition…
-      </button>
-
-      <div className="section-title">
-        Exposed fields
-        <span className="count">{prefab.exposed.length}</span>
-      </div>
-      <div className="chips">
-        {prefab.exposed.length === 0 && (
-          <span className="empty">Nothing is overridable.</span>
-        )}
-        {prefab.exposed.map((path) => (
-          <span key={path} className={`chip ${isOverridden(obj, path) ? "on" : ""}`}>
-            {path}
-          </span>
-        ))}
-      </div>
-
-      <div className="section-title">Overrides on {obj.name}</div>
-      {overrides.length === 0 && <div className="hint">No overrides.</div>}
       {overrides.map(([path, value]) => (
         <div key={path} className="override-row">
           <code>{path}</code>
@@ -435,15 +370,19 @@ function InstanceView() {
           </button>
         </div>
       ))}
-
       <div className="row">
-        <button className="ghost" onClick={() => store.applyInstanceToPrefab(obj.id)}>
+        <button
+          className="ghost"
+          disabled={!overrides.length}
+          title={`Writes the overrides into the definition — ${total} instance(s) in ${usage.length} scene(s)`}
+          onClick={() => store.applyInstanceToPrefab(obj.id)}
+        >
           Apply to {prefab.base ? "variant" : "prefab"}
         </button>
         <button className="ghost" onClick={() => store.unpackInstance(obj.id)}>
-          Unpack instance
+          Unpack
         </button>
       </div>
-    </div>
+    </Section>
   );
 }

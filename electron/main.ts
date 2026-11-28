@@ -29,7 +29,7 @@ function createWindow(): BrowserWindow {
     height: 1000,
     minWidth: 1100,
     minHeight: 700,
-    backgroundColor: "#14171a",
+    backgroundColor: "#1a1b26",
     title: "Mosaic",
     // Windows and Linux take the icon from the window; macOS takes it from the
     // dock, set below.

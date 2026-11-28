@@ -13,7 +13,6 @@ export function MenuBar() {
   useStoreVersion(store);
   useSyncExternalStore(playtest.subscribe, playtest.getRevision);
   const game = playtest.run;
-  const scene = store.scene;
   const doc = store.prefabDoc;
   const stack = store.stack();
 
@@ -113,8 +112,6 @@ export function MenuBar() {
           Export game…
         </button>
       )}
-
-      {scene && store.isDirty(scene.key) && <span className="tag-outline">unsaved</span>}
     </header>
   );
 }

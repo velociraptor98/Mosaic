@@ -6,7 +6,6 @@ import {
   resolveObject,
   resolvePrefab,
 } from "../../shared/prefabs";
-import type { InspectorTab } from "../store/project";
 import { DEFAULT_COLLIDE_WORLD_BOUNDS, bodyForSize, objectSize } from "../../shared/size";
 import {
   DEFAULT_CAMERA,
@@ -16,46 +15,45 @@ import {
   type TileLayer,
 } from "../../shared/types";
 import { CheckField, JsonField, NumberField, SelectField, TextField } from "./fields";
-import { PrefabPanel } from "./PrefabPanel";
-import { ScriptsTab } from "./ScriptsTab";
+import { DefinitionView, PrefabSection } from "./PrefabPanel";
+import { ClassSection } from "./ClassSection";
+import { Section } from "./Section";
 import { platform } from "../platform";
-import { useEditor, useStoreVersion } from "./context";
+import { useEditor, useLiveStoreVersion } from "./context";
 
-const TABS: { id: InspectorTab; label: string }[] = [
-  { id: "object", label: "Object" },
-  { id: "tile", label: "Map" },
-  { id: "physics", label: "Physics" },
-  { id: "scripts", label: "Code" },
-  { id: "prefab", label: "Prefab" },
-  { id: "anim", label: "Anim" },
-  { id: "scene", label: "Scene" },
-];
-
+/**
+ * One panel that follows the selection: the selected objects' properties, or
+ * the scene's when nothing is selected. A section appears only when it applies
+ * to what is selected.
+ */
 export function Inspector() {
   const { store } = useEditor();
-  useStoreVersion(store);
+  useLiveStoreVersion(store);
+  const selection = store.selection;
+  const doc = store.prefabDoc;
+
+  // What kind of thing is inspected; its name is the first field below.
+  const one = selection.length === 1 ? resolveObject(store.project, selection[0]) : null;
+  const heading = selection.length > 1
+    ? `${selection.length} objects`
+    : one
+      ? [one.type, selection[0].prefab].filter(Boolean).join(" · ")
+      : doc
+        ? "Prefab"
+        : "Scene";
 
   return (
     <aside className="panel inspector">
-      <div className="tabs">
-        {TABS.map((tab) => (
-          <button
-            key={tab.id}
-            className={store.ui.inspectorTab === tab.id ? "active" : ""}
-            onClick={() => store.setUi({ inspectorTab: tab.id })}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </div>
+      <div className="panel-head" title={heading}>{heading}</div>
       <div className="panel-body">
-        {store.ui.inspectorTab === "object" && <ObjectTab />}
-        {store.ui.inspectorTab === "tile" && <TileTab />}
-        {store.ui.inspectorTab === "physics" && <PhysicsTab />}
-        {store.ui.inspectorTab === "scripts" && <ScriptsTab />}
-        {store.ui.inspectorTab === "prefab" && <PrefabPanel />}
-        {store.ui.inspectorTab === "anim" && <AnimTab />}
-        {store.ui.inspectorTab === "scene" && <SceneTab />}
+        <div className="stack">
+          {doc && (
+            <Section id="definition" title={doc.base ? "Variant" : "Prefab"}>
+              <DefinitionView />
+            </Section>
+          )}
+          {selection.length ? <ObjectInspector /> : !doc && <SceneInspector />}
+        </div>
       </div>
     </aside>
   );
@@ -71,16 +69,9 @@ function sharedValue<T>(objects: SceneObject[], path: string): T | undefined {
   return getPath(objects[0], path) as T;
 }
 
-function ObjectTab() {
-  const { store } = useEditor();
+function ObjectInspector() {
+  const { store, openDialog } = useEditor();
   const selection = store.selection;
-
-  if (!selection.length) {
-    return (
-      <div className="empty">Nothing selected.</div>
-    );
-  }
-
   const multi = selection.length > 1;
   const obj = selection[0];
   const prefab = resolvePrefab(store.project, obj.prefab);
@@ -128,58 +119,43 @@ function ObjectTab() {
     );
   };
 
+  const plain = !store.prefabDoc && selection.every((o) => !o.prefab);
+  const hasData = Object.keys(resolved.data ?? {}).length > 0;
+
   return (
-    <div className="stack">
-      {multi ? (
-        <div className="section-title">
-          {selection.length} objects selected — showing shared properties
-        </div>
-      ) : (
-        <>
-          <div className="kv">
-            <span>Name</span>
-            <TextField label="" value={obj.name} onCommit={(v) => commit("name", v, "Rename")} />
-          </div>
-          <div className="kv">
-            <span>Type</span>
-            <code>{resolved.type}</code>
-          </div>
-          <div className="kv">
-            <span>ID</span>
-            <code className="muted">{obj.id}</code>
-          </div>
-        </>
+    <>
+      {!multi && (
+        <TextField label="Name" value={obj.name} onCommit={(v) => commit("name", v, "Rename")} />
       )}
 
-      <div className="section-title">Transform</div>
-      <div className="grid2">
-        {num("x", "X")}
-        {num("y", "Y")}
-        {num("rotation", "Rotation°")}
-        {num("scaleX", "Scale X", 0.05)}
-        {num("scaleY", "Scale Y", 0.05)}
-        {num("originX", "Origin X", 0.05)}
-        {num("originY", "Origin Y", 0.05)}
-      </div>
-      <CheckField
-        label="Visible"
-        value={sharedValue<boolean>(selection, "visible") ?? true}
-        marked={marked("visible")}
-        locked={lockedBy("visible")}
-        onRevert={() => revert("visible")}
-        onCommit={(v) => commit("visible", v, "Toggle visibility")}
-      />
+      <Section id="transform" title="Transform">
+        <div className="grid2">
+          {num("x", "X")}
+          {num("y", "Y")}
+          {num("rotation", "Rotation°")}
+          {num("scaleX", "Scale X", 0.05)}
+          {num("scaleY", "Scale Y", 0.05)}
+          {num("originX", "Origin X", 0.05)}
+          {num("originY", "Origin Y", 0.05)}
+        </div>
+        <CheckField
+          label="Visible"
+          value={sharedValue<boolean>(selection, "visible") ?? true}
+          marked={marked("visible")}
+          locked={lockedBy("visible")}
+          onRevert={() => revert("visible")}
+          onCommit={(v) => commit("visible", v, "Toggle visibility")}
+        />
+      </Section>
 
       {!multi && resolved.text && (
-        <>
-          <div className="section-title">Text</div>
+        <Section id="text" title="Text">
           <TextFields obj={obj} def={resolved.text} onCommit={commit} locked={lockedBy} />
-        </>
+        </Section>
       )}
 
       {!multi && !resolved.text && (
-        <>
-          <div className="section-title">Appearance</div>
+        <Section id="appearance" title="Appearance">
           <TextureFields
             obj={obj}
             resolved={resolved}
@@ -187,46 +163,58 @@ function ObjectTab() {
             marked={marked}
             locked={lockedBy}
           />
-        </>
+        </Section>
       )}
 
-      <div className="section-title">Group</div>
-      <SelectField
-        label="Group"
-        value={sharedValue<string>(selection, "group") ?? ""}
-        marked={marked("group")}
-        locked={lockedBy("group")}
-        onRevert={() => revert("group")}
-        options={[
-          { value: "", label: "(none)" },
-          ...store.project.groups.map((g) => ({ value: g, label: g })),
-        ]}
-        onCommit={(v) => commit("group", v || undefined, "Set group")}
+      <PhysicsSection
+        selection={selection}
+        resolved={resolved}
+        group={
+          <SelectField
+            label="Group"
+            value={sharedValue<string>(selection, "group") ?? ""}
+            marked={marked("group")}
+            locked={lockedBy("group")}
+            onRevert={() => revert("group")}
+            options={[
+              { value: "", label: "(none)" },
+              ...store.project.groups.map((g) => ({ value: g, label: g })),
+            ]}
+            onCommit={(v) => commit("group", v || undefined, "Set group")}
+          />
+        }
       />
 
-      {!multi && <SoundFields obj={obj} resolved={resolved} onCommit={commit} locked={lockedBy} />}
+      <SpawnSection selection={selection} resolved={resolved} onCommit={commit} locked={lockedBy} />
+
+      {!multi && <PrefabSection obj={obj} />}
+      {!multi && <ClassSection obj={obj} />}
 
       {!multi && (
-        <>
-          <div className="section-title">Data</div>
+        <Section id="data" title="Data" defaultOpen={hasData}>
           <JsonField
             label="Per-instance properties"
             value={resolved.data}
             locked={lockedBy("data")}
             onCommit={(v) => commit("data", v, "Edit data")}
           />
-        </>
+        </Section>
       )}
 
       <div className="row">
         <button className="ghost" onClick={() => store.duplicateObjects(selection.map((o) => o.id))}>
           Duplicate
         </button>
+        {plain && (
+          <button className="ghost" onClick={() => openDialog("prefab")}>
+            Make prefab…
+          </button>
+        )}
         <button className="danger" onClick={() => store.deleteObjects(selection.map((o) => o.id))}>
           Delete
         </button>
       </div>
-    </div>
+    </>
   );
 }
 
@@ -308,48 +296,63 @@ function TextFields({
 }
 
 /**
- * The two audio cues that are content rather than behaviour. Anything
- * conditional — a sound only when the player is falling — is a script.
+ * What an object does the moment it exists: the animation it plays and the
+ * sound it makes. Both are content rather than behaviour — anything
+ * conditional is a script. Hidden when the project has neither.
  */
-function SoundFields({
-  obj,
+function SpawnSection({
+  selection,
   resolved,
   onCommit,
   locked,
 }: {
-  obj: SceneObject;
+  selection: SceneObject[];
   resolved: SceneObject;
   onCommit: (path: string, value: unknown, label?: string) => void;
   locked: (path: string) => string | undefined;
 }) {
   const { store } = useEditor();
-  const clips = store.project.assets.filter((a) => a.kind === "audio");
-  void obj;
+  const anims = store.project.anims;
+  const clips = selection.length === 1 ? store.project.assets.filter((a) => a.kind === "audio") : [];
+  if (!anims.length && !clips.length) return null;
+  const missing = resolved.playOnSpawn && !anims.some((a) => a.key === resolved.playOnSpawn);
 
-  if (!clips.length) {
-    return (
-      <>
-        <div className="section-title">Sound</div>
-        <div className="hint">No audio in this project.</div>
-      </>
-    );
-  }
-
-  const options = [
-    { value: "", label: "(none)" },
-    ...clips.map((a) => ({ value: a.key, label: a.key })),
-  ];
   return (
-    <>
-      <div className="section-title">Sound</div>
-      <SelectField
-        label="On spawn"
-        value={resolved.sounds?.spawn ?? ""}
-        locked={locked("sounds.spawn")}
-        options={options}
-        onCommit={(v) => onCommit("sounds.spawn", v || undefined, "Set spawn sound")}
-      />
-    </>
+    <Section id="spawn" title="On spawn">
+      {anims.length > 0 && (
+        <SelectField
+          label="Animation"
+          value={resolved.playOnSpawn ?? ""}
+          options={[
+            { value: "", label: "(none)" },
+            ...anims.map((a) => ({ value: a.key, label: `${a.key} · ${a.frames.length}f @ ${a.fps}fps` })),
+          ]}
+          onCommit={(v) =>
+            store.setObjectsProp(
+              selection.map((o) => o.id),
+              "playOnSpawn",
+              v || undefined,
+              "Set animation",
+            )
+          }
+        />
+      )}
+      {missing && (
+        <div className="banner error">No animation called "{resolved.playOnSpawn}".</div>
+      )}
+      {clips.length > 0 && (
+        <SelectField
+          label="Sound"
+          value={resolved.sounds?.spawn ?? ""}
+          locked={locked("sounds.spawn")}
+          options={[
+            { value: "", label: "(none)" },
+            ...clips.map((a) => ({ value: a.key, label: a.key })),
+          ]}
+          onCommit={(v) => onCommit("sounds.spawn", v || undefined, "Set spawn sound")}
+        />
+      )}
+    </Section>
   );
 }
 
@@ -402,19 +405,76 @@ function TextureFields({
   );
 }
 
+/** The Arcade body, and the group the layout hands the object back in. */
+function PhysicsSection({
+  selection,
+  resolved,
+  group,
+}: {
+  selection: SceneObject[];
+  resolved: SceneObject;
+  group: React.ReactNode;
+}) {
+  const { store } = useEditor();
+  const body = resolved.body;
+  const set = (path: string, value: unknown) =>
+    store.setObjectsProp(selection.map((o) => o.id), path, value, "Edit body");
+
+  return (
+    <Section id="physics" title="Physics">
+      <CheckField
+        label="Arcade body"
+        value={!!body}
+        onCommit={(on) =>
+          set("body", on ? bodyForSize(objectSize(store.project, resolved)) : undefined)
+        }
+      />
+      {body && (
+        <>
+          <SelectField
+            label="Shape"
+            value={body.shape}
+            options={[
+              { value: "box", label: "Box" },
+              { value: "circle", label: "Circle" },
+            ]}
+            onCommit={(v) => set("body.shape", v)}
+          />
+          {body.shape === "box" ? (
+            <div className="grid2">
+              <NumberField label="Width" value={body.width} onCommit={(v) => set("body.width", v)} />
+              <NumberField label="Height" value={body.height} onCommit={(v) => set("body.height", v)} />
+            </div>
+          ) : (
+            <NumberField label="Radius" value={body.radius} onCommit={(v) => set("body.radius", v)} />
+          )}
+          <div className="grid2">
+            <NumberField label="Offset X" value={body.offsetX} onCommit={(v) => set("body.offsetX", v)} />
+            <NumberField label="Offset Y" value={body.offsetY} onCommit={(v) => set("body.offsetY", v)} />
+          </div>
+          <NumberField label="Bounce" value={body.bounce} step={0.05} onCommit={(v) => set("body.bounce", v)} />
+          <CheckField label="Immovable" value={body.immovable} onCommit={(v) => set("body.immovable", v)} />
+          <CheckField label="Allow gravity" value={body.allowGravity} onCommit={(v) => set("body.allowGravity", v)} />
+          <CheckField
+            label="Collide with world bounds"
+            value={body.collideWorldBounds ?? DEFAULT_COLLIDE_WORLD_BOUNDS}
+            onCommit={(v) => set("body.collideWorldBounds", v)}
+          />
+        </>
+      )}
+      {group}
+    </Section>
+  );
+}
+
 /**
- * The scene's terrain: which Tiled maps it uses, and what Mosaic can see in
- * them. Nothing here edits a tile. A map is opened in Tiled, saved there, and
+ * The scene's terrain: the active tile layer, and the Tiled maps the project
+ * has. Nothing here edits a tile. A map is opened in Tiled, saved there, and
  * redrawn here the moment it is.
  */
-function TileTab() {
-  const { store, workspace, openDialog } = useEditor();
-  const layer = store.activeLayer;
-  const maps = store.project.assets.filter((a) => a.kind === "tilemap");
-  const active = layer?.kind === "tile" ? (layer as TileLayer) : null;
-  const current = active ? maps.find((m) => m.key === active.map) : undefined;
-
-  const open = (asset: AssetDef) => {
+function useOpenInTiled() {
+  const { store, workspace } = useEditor();
+  return (asset: AssetDef) => {
     const root = workspace.location?.root;
     if (!root) {
       store.setStatus("Opening a map in Tiled needs the project to be a folder on disk");
@@ -428,47 +488,66 @@ function TileTab() {
       );
     });
   };
+}
+
+function TileLayerSection() {
+  const { store } = useEditor();
+  const open = useOpenInTiled();
+  const layer = store.activeLayer;
+  if (layer?.kind !== "tile") return null;
+  const active = layer as TileLayer;
+  const current = store.project.assets.find((a) => a.kind === "tilemap" && a.key === active.map);
 
   return (
-    <div className="stack">
-      {active && (
-        <>
-          <div className="section-title">Layer</div>
-          <div className="kv">
-            <span>Map</span>
-            <code>{current?.path ?? active.map}</code>
-          </div>
-          <div className="kv">
-            <span>Tiled layer</span>
-            <code>{active.layer}</code>
-          </div>
-          {!current?.tilemap && (
-            <div className="banner error">
-              This layer's map is missing.
-            </div>
-          )}
-          {current?.tilemap && !current.tilemap.layers.includes(active.layer) && (
-            <div className="banner error">
-              {current.path} has no tile layer called "{active.layer}".
-            </div>
-          )}
-        </>
+    <Section
+      id="tile-layer"
+      title={`Layer · ${active.name}`}
+      aside={
+        current && (
+          <button className="mini add" onClick={() => open(current)}>
+            Open in Tiled ↗
+          </button>
+        )
+      }
+    >
+      <div className="kv">
+        <span>Map</span>
+        <code>{current?.path ?? active.map}</code>
+      </div>
+      <div className="kv">
+        <span>Tiled layer</span>
+        <code>{active.layer}</code>
+      </div>
+      {!current?.tilemap && <div className="banner error">This layer's map is missing.</div>}
+      {current?.tilemap && !current.tilemap.layers.includes(active.layer) && (
+        <div className="banner error">
+          {current.path} has no tile layer called "{active.layer}".
+        </div>
       )}
+    </Section>
+  );
+}
 
-      <div className="section-title">
-        Tiled maps <span className="count">{maps.length}</span>
+function MapsSection() {
+  const { store, openDialog } = useEditor();
+  const open = useOpenInTiled();
+  const maps = store.project.assets.filter((a) => a.kind === "tilemap");
+
+  return (
+    <Section
+      id="maps"
+      title={<>Tiled maps <span className="count">{maps.length}</span></>}
+      aside={
         <button className="mini add" onClick={() => openDialog("import")}>
           + Import
         </button>
-      </div>
-      {!maps.length && (
-        <div className="empty">No Tiled maps in this project.</div>
-      )}
+      }
+    >
       {maps.map((asset) => {
         const info = asset.tilemap;
         const placed = store.scene?.layers.filter((l) => l.kind === "tile" && l.map === asset.key).length ?? 0;
         return (
-          <div key={asset.id} className={`map-card ${current === asset ? "active" : ""}`}>
+          <div key={asset.id} className="map-card">
             <div className="map-head">
               <code title={asset.path}>{asset.path.split("/").pop()}</code>
               {info && (
@@ -479,13 +558,6 @@ function TileTab() {
             </div>
             {info ? (
               <>
-                <div className="chips">
-                  {info.layers.map((name) => (
-                    <span key={name} className="chip">
-                      {name}
-                    </span>
-                  ))}
-                </div>
                 {!info.collides && <div className="hint">No tile has the collides property.</div>}
                 {(info.issues ?? []).map((issue) => (
                   <div key={issue} className="banner warn">
@@ -509,7 +581,7 @@ function TileTab() {
           </div>
         );
       })}
-    </div>
+    </Section>
   );
 }
 
@@ -535,10 +607,7 @@ function GroupList() {
   };
 
   return (
-    <>
-      <div className="section-title">
-        Groups <span className="count">{store.project.groups.length}</span>
-      </div>
+    <Section id="groups" title={<>Groups <span className="count">{store.project.groups.length}</span></>}>
       {store.project.groups.map((group) => (
         <div key={group} className="group-row">
           <input
@@ -568,128 +637,7 @@ function GroupList() {
           + add
         </button>
       </div>
-    </>
-  );
-}
-
-/** Bodies are a section of the object, not a separate editor. */
-function PhysicsTab() {
-  const { store } = useEditor();
-  const selection = store.selection;
-  if (!selection.length) {
-    return (
-      <div className="stack">
-        <div className="empty">Nothing selected.</div>
-        <GroupList />
-      </div>
-    );
-  }
-
-  const obj = selection[0];
-  const resolved = resolveObject(store.project, obj);
-  const body = resolved.body;
-
-  const set = (path: string, value: unknown) =>
-    store.setObjectsProp(selection.map((o) => o.id), path, value, "Edit body");
-
-  return (
-    <div className="stack">
-      <div className="section-title">Arcade body</div>
-      <CheckField
-        label="Body enabled"
-        value={!!body}
-        onCommit={(on) =>
-          set("body", on ? bodyForSize(objectSize(store.project, resolved)) : undefined)
-        }
-      />
-      {body && (
-        <>
-          <SelectField
-            label="Shape"
-            value={body.shape}
-            options={[
-              { value: "box", label: "Box" },
-              { value: "circle", label: "Circle" },
-            ]}
-            onCommit={(v) => set("body.shape", v)}
-          />
-          {body.shape === "box" ? (
-            <div className="grid2">
-              <NumberField label="Width" value={body.width} onCommit={(v) => set("body.width", v)} />
-              <NumberField label="Height" value={body.height} onCommit={(v) => set("body.height", v)} />
-            </div>
-          ) : (
-            <NumberField label="Radius" value={body.radius} onCommit={(v) => set("body.radius", v)} />
-          )}
-          <div className="grid2">
-            <NumberField label="Offset X" value={body.offsetX} onCommit={(v) => set("body.offsetX", v)} />
-            <NumberField label="Offset Y" value={body.offsetY} onCommit={(v) => set("body.offsetY", v)} />
-          </div>
-          <CheckField label="Immovable" value={body.immovable} onCommit={(v) => set("body.immovable", v)} />
-          <CheckField label="Allow gravity" value={body.allowGravity} onCommit={(v) => set("body.allowGravity", v)} />
-          <CheckField
-            label="Collide with world bounds"
-            value={body.collideWorldBounds ?? DEFAULT_COLLIDE_WORLD_BOUNDS}
-            onCommit={(v) => set("body.collideWorldBounds", v)}
-          />
-          <NumberField label="Bounce" value={body.bounce} step={0.05} onCommit={(v) => set("body.bounce", v)} />
-          <button
-            className={`ghost ${store.ui.showBodies ? "on" : ""}`}
-            onClick={() => store.setUi({ showBodies: !store.ui.showBodies })}
-          >
-            {store.ui.showBodies ? "Hide" : "Show"} body overlay + handles
-          </button>
-        </>
-      )}
-
-      <GroupList />
-    </div>
-  );
-}
-
-function AnimTab() {
-  const { store } = useEditor();
-  const selection = store.selection;
-  const anims = store.project.anims;
-
-  if (!selection.length) {
-    return (
-      <div className="empty">Nothing selected.</div>
-    );
-  }
-  const obj = selection[0];
-  const resolved = resolveObject(store.project, obj);
-  const missing = resolved.playOnSpawn && !anims.some((a) => a.key === resolved.playOnSpawn);
-
-  return (
-    <div className="stack">
-      <div className="section-title">Animations</div>
-      <SelectField
-        label="Play on spawn"
-        value={resolved.playOnSpawn ?? ""}
-        options={[
-          { value: "", label: "(none)" },
-          ...anims.map((a) => ({ value: a.key, label: `${a.key} · ${a.frames.length}f @ ${a.fps}fps` })),
-        ]}
-        onCommit={(v) =>
-          store.setObjectsProp(
-            selection.map((o) => o.id),
-            "playOnSpawn",
-            v || undefined,
-            "Set animation",
-          )
-        }
-      />
-      {missing && (
-        <div className="banner error">
-          Animation "{resolved.playOnSpawn}" does not exist — this is a validation error, not a
-          silent no-op.
-        </div>
-      )}
-      <button className="ghost" onClick={() => store.setUi({ dockTab: "anim" })}>
-        Open the animation timeline
-      </button>
-    </div>
+    </Section>
   );
 }
 
@@ -712,8 +660,7 @@ function CameraFields() {
     });
 
   return (
-    <>
-      <div className="section-title">Camera</div>
+    <Section id="camera" title="Camera">
       <SelectField
         label="Follow"
         value={cam.follow}
@@ -725,7 +672,7 @@ function CameraFields() {
       />
       {cam.follow && !named.includes(cam.follow) && (
         <div className="banner error">
-          Nothing in this scene is called "{cam.follow}" — the camera will not follow anything.
+          Nothing here is called "{cam.follow}".
         </div>
       )}
       {cam.follow && (
@@ -746,7 +693,7 @@ function CameraFields() {
         value={cam.clampToBounds}
         onCommit={(v) => set({ clampToBounds: v })}
       />
-    </>
+    </Section>
   );
 }
 
@@ -763,13 +710,9 @@ function MusicFields() {
       else scene.settings.music = { key: "", volume: 1, loop: true, ...music, ...patch };
     });
 
+  if (!clips.length) return null;
   return (
-    <>
-      <div className="section-title">Music</div>
-      {clips.length === 0 ? (
-        <div className="hint">No audio in this project.</div>
-      ) : (
-        <>
+    <Section id="music" title="Music">
           <SelectField
             label="Track"
             value={music?.key ?? ""}
@@ -790,69 +733,72 @@ function MusicFields() {
               <CheckField label="Loop" value={music.loop} onCommit={(v) => set({ loop: v })} />
             </div>
           )}
-        </>
-      )}
-    </>
+    </Section>
   );
 }
 
-function SceneTab() {
+function SceneInspector() {
   const { store } = useEditor();
   const scene = store.scene;
   if (!scene) return <div className="empty">No scene.</div>;
 
   const set = (patch: Partial<typeof scene.settings>) =>
     store.transact("Scene settings", () => Object.assign(scene.settings, patch));
-
+  const bounds = scene.settings.bounds ?? DEFAULT_WORLD_BOUNDS;
   const issues = store.validate();
 
   return (
-    <div className="stack">
-      <TextField label="Name" value={scene.name} onCommit={(v) => store.renameScene(scene.key, v)} />
-      <div className="kv">
-        <span>Key</span>
-        <code>{scene.key}</code>
-      </div>
-      <div className="grid2">
-        <NumberField label="Width" value={scene.settings.width} onCommit={(v) => set({ width: v })} />
-        <NumberField label="Height" value={scene.settings.height} onCommit={(v) => set({ height: v })} />
-        <NumberField label="Grid" value={scene.settings.gridSize} onCommit={(v) => set({ gridSize: v })} />
-        <NumberField label="Gravity Y" value={scene.settings.gravityY} onCommit={(v) => set({ gravityY: v })} />
-      </div>
-      <TextField
-        label="Background"
-        value={scene.settings.backgroundColor}
-        onCommit={(v) => set({ backgroundColor: v })}
-      />
+    <>
+      <TileLayerSection />
 
-      <div className="section-title">World edges</div>
-      <div className="grid2">
-        {(["left", "right", "top", "bottom"] as const).map((side) => {
-          const bounds = scene.settings.bounds ?? DEFAULT_WORLD_BOUNDS;
-          return (
+      <Section id="scene" title="Scene">
+        <TextField label="Name" value={scene.name} onCommit={(v) => store.renameScene(scene.key, v)} />
+        <div className="grid2">
+          <NumberField label="Width" value={scene.settings.width} onCommit={(v) => set({ width: v })} />
+          <NumberField label="Height" value={scene.settings.height} onCommit={(v) => set({ height: v })} />
+          <NumberField label="Grid" value={scene.settings.gridSize} onCommit={(v) => set({ gridSize: v })} />
+          <NumberField label="Gravity Y" value={scene.settings.gravityY} onCommit={(v) => set({ gravityY: v })} />
+        </div>
+        <TextField
+          label="Background"
+          value={scene.settings.backgroundColor}
+          onCommit={(v) => set({ backgroundColor: v })}
+        />
+        <span className="field-label">Solid world edges</span>
+        <div className="grid2">
+          {(["left", "right", "top", "bottom"] as const).map((side) => (
             <CheckField
               key={side}
               label={side[0].toUpperCase() + side.slice(1)}
               value={bounds[side]}
               onCommit={(v) => set({ bounds: { ...bounds, [side]: v } })}
             />
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      </Section>
 
       <CameraFields />
       <MusicFields />
+      <MapsSection />
+      <GroupList />
 
-      <div className="section-title">Validation</div>
-      {issues.length === 0 ? (
-        <div className="hint">No problems found.</div>
-      ) : (
-        issues.map((issue, i) => (
-          <div key={i} className={`banner ${issue.level}`}>
-            {issue.message}
-          </div>
-        ))
+      {issues.length > 0 && (
+        <Section id="problems" title={<>Problems <span className="count">{issues.length}</span></>}>
+          {issues.map((issue, i) => (
+            <div key={i} className={`banner ${issue.level}`}>
+              {issue.message}
+            </div>
+          ))}
+        </Section>
       )}
-    </div>
+
+      {store.project.scenes.length > 1 && (
+        <div className="row">
+          <button className="danger" onClick={() => store.deleteScene(scene.key)}>
+            Delete scene
+          </button>
+        </div>
+      )}
+    </>
   );
 }

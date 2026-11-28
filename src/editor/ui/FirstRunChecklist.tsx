@@ -77,7 +77,7 @@ export function FirstRunChecklist({ root, installing }: { root: string; installi
       { label: "press ▶ to run it", done: ran },
     ];
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store.scene, store.version, ran]);
+  }, [store.scene, store.revision, ran]);
 
   if (hidden) return null;
   const remaining = items.filter((i) => !i.done).length;

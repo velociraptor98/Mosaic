@@ -79,8 +79,6 @@ export function buildCommands(ctx: CommandContext): Command[] {
     { id: "prefab.edit", title: "Edit the selected instance's prefab…", category: "Prefabs", run: () => { const name = store.selection[0]?.prefab; if (name) store.openPrefab(name); else store.setStatus("Select a prefab instance first"); } },
     { id: "prefab.save", title: "Save prefab (show what it costs)…", category: "Prefabs", run: () => { if (store.prefabDoc) store.planPrefabSave(workspace.writeBlockedReason); else store.setStatus("No prefab document is open"); } },
     { id: "prefab.close", title: "Back to scene (leave prefab edit mode)", category: "Prefabs", run: () => store.closePrefab() },
-    { id: "prefab.expose", title: "Show the prefab's exposed fields", category: "Prefabs", run: () => store.setUi({ inspectorTab: "prefab" }) },
-    { id: "code.inspect", title: "Show the selection's class fields", category: "Code", run: () => store.setUi({ inspectorTab: "scripts" }) },
     { id: "code.reindex", title: "Re-read the project's source from disk", category: "Code", run: () => { const root = workspace.location?.root; if (root) void workspace.scripts.load(root); } },
 
     { id: "tool.select", title: "Tool: Select", category: "Tools", binding: "V", run: () => store.setUi({ tool: "select" }) },
@@ -102,7 +100,7 @@ export function buildCommands(ctx: CommandContext): Command[] {
 
     { id: "object.text", title: "Add text object…", category: "Objects", binding: "T", run: () => store.addText() },
 
-    { id: "layer.map", title: "Add a Tiled map to the scene…", category: "Layers", run: () => store.setUi({ inspectorTab: "tile" }) },
+    { id: "layer.map", title: "Add a Tiled map to the scene…", category: "Layers", run: () => store.setSelection([]) },
     { id: "layer.object", title: "Add object layer", category: "Layers", run: () => store.addLayer() },
 
     { id: "play.run", title: playtest.run ? "Stop the game" : "Run the game", category: "Play", binding: `${mod}⏎`, run: () => (playtest.run ? playtest.stop() : startPlaytest(ctx)) },

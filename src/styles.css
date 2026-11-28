@@ -596,20 +596,6 @@ kbd {
   padding: 0 var(--space-1) var(--space-2);
 }
 
-.tree-group {
-  font-family: var(--font-heading);
-  font-size: 10.5px;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--text-dim);
-  margin: var(--space-3) 0 var(--space-1);
-}
-
-.tree-row-wrap {
-  display: flex;
-  align-items: center;
-}
-
 .tree-row {
   flex: 1;
   justify-content: flex-start;
@@ -622,13 +608,6 @@ kbd {
   white-space: nowrap;
   overflow: hidden;
   border-left: 2px solid transparent;
-}
-
-/* A class in the game with no layout: listed, not openable. */
-.tree-row.static {
-  display: flex;
-  align-items: center;
-  color: var(--text-muted);
 }
 
 .tree-row:hover {
@@ -1039,10 +1018,6 @@ kbd {
   image-rendering: pixelated;
 }
 
-.prefab-swatch {
-  color: var(--color-accent-2-700);
-}
-
 .asset-tile-wrap {
   position: relative;
   display: flex;
@@ -1053,7 +1028,6 @@ kbd {
 }
 
 .asset-tile-wrap .replace,
-.asset-tile-wrap .edit-def,
 .asset-tile-wrap .new-prefab {
   position: absolute;
   top: 2px;
@@ -1068,7 +1042,6 @@ kbd {
 }
 
 .asset-tile-wrap:hover .replace,
-.asset-tile-wrap:hover .edit-def,
 .asset-tile-wrap:hover .new-prefab {
   opacity: 1;
 }
@@ -1710,10 +1683,83 @@ kbd {
   padding: 6px var(--space-4);
 }
 
-/* Six tabs share the Inspector's width, so they trade padding for room. */
-.inspector .tabs button {
-  padding: 6px 4px;
-  letter-spacing: 0.05em;
+/* The Inspector has no tabs: its head names what is being inspected, at the
+   height of the tab row beside it. */
+.panel-head {
+  padding: 6px var(--space-3);
+  font-size: var(--label-size);
+  letter-spacing: var(--label-tracking);
+  text-transform: uppercase;
+  border-bottom: 1px solid var(--color-divider);
+  background: var(--wash-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  flex: 1;
+  justify-content: flex-start;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+}
+
+.section-toggle .caret {
+  width: 10px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-dim);
+}
+
+.section > .stack {
+  margin-top: var(--space-2);
+}
+
+/* The first section needs no rule above it. */
+.inspector .panel-body > .stack > :first-child > .section-title,
+.inspector .panel-body > .stack > :first-child.section-title {
+  border-top: none;
+  margin-top: 0;
+  padding-top: 0;
+}
+
+/* Row actions (reorder, edit, delete) stay out of the way until hovered. */
+.layer-row .hover-only,
+.outliner-row .hover-only {
+  display: flex;
+  visibility: hidden;
+}
+
+.layer-row:hover .hover-only,
+.outliner-row:hover .hover-only {
+  visibility: visible;
+}
+
+/* A panel head that also carries actions: label left, buttons right. */
+.panel-head.split {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* The scene tree takes the room; the prefabs below it keep a fixed share. */
+.left-dock .prefab-list {
+  flex: 0 1 auto;
+  max-height: 40%;
+}
+
+.left-dock .panel-head + .panel-body.prefab-list,
+.left-dock .panel-body + .panel-head {
+  border-top: 1px solid var(--color-divider);
 }
 
 .field.json textarea {
@@ -2491,7 +2537,7 @@ button.block {
   margin-left: 4px;
 }
 
-.scripts-panel .field.readonly code {
+.field.readonly code {
   font-size: 10.5px;
   color: var(--text-dim);
 }
@@ -3048,65 +3094,6 @@ button.link {
   color: var(--color-caution-800);
 }
 
-/* ------------------------------------------------------ scripts in the dock
-
-   The panel is an inventory, so it reads as a list of files rather than as a
-   grid of things to pick up — that is the assets tab's job, and confusing the
-   two would suggest you could drag a class onto the canvas. */
-
-.script-browser {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  overflow: auto;
-  font-size: 12px;
-}
-
-.script-file {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  padding-bottom: var(--space-2);
-  border-bottom: 1px solid var(--color-divider);
-}
-
-.script-file-head {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  font-family: var(--font-mono);
-}
-
-.script-file-head .note,
-.script-class .note {
-  color: var(--text-dim);
-  font-size: 11px;
-}
-
-.script-class {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
-  padding-left: var(--space-4);
-  font-family: var(--font-mono);
-}
-
-/* A file path or a class name opens the real file, so it reads as a link
-   rather than as a button that does something inside the editor. */
-.script-browser button.link {
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  color: var(--color-accent-800);
-  cursor: pointer;
-}
-
-.script-browser button.link:hover {
-  color: var(--color-accent-900);
-  text-decoration: underline;
-}
-
 /* --- Export game: the build report ------------------------------------- */
 
 .build-files {
@@ -3199,15 +3186,15 @@ button.link {
 }
 
 .game-pane .game-dot.running {
-  background: var(--color-accent, #5980a6);
+  background: var(--color-accent);
 }
 
 .game-pane .game-dot.starting {
-  background: var(--color-caution-800, #b58a2c);
+  background: var(--color-caution-800);
 }
 
 .game-pane .game-dot.failed {
-  background: var(--color-danger, #b3524a);
+  background: var(--color-danger);
 }
 
 .game-pane iframe {

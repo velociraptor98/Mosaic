@@ -54,16 +54,7 @@ import { tiledFromDataUrl, type TiledMap } from "../../shared/tiled";
 import { UndoStack, type SliceChange } from "./undo";
 
 export type Tool = "select" | "place";
-export type LeftTab = "project" | "outliner" | "layers";
-export type DockTab = "assets" | "anim" | "scripts";
-export type InspectorTab =
-  | "object"
-  | "tile"
-  | "physics"
-  | "scripts"
-  | "prefab"
-  | "anim"
-  | "scene";
+export type DockTab = "assets" | "anim";
 
 export interface ViewState {
   selection: string[];
@@ -116,9 +107,7 @@ export interface UiState {
   snap: boolean;
   showGrid: boolean;
   showBodies: boolean;
-  leftTab: LeftTab;
   dockTab: DockTab;
-  inspectorTab: InspectorTab;
   animKey: string | null;
   status: string;
   /**
@@ -176,9 +165,7 @@ export class ProjectStore {
     snap: true,
     showGrid: true,
     showBodies: false,
-    leftTab: "project",
     dockTab: "assets",
-    inspectorTab: "object",
     animKey: null,
     status: "Ready",
     sourceView: null,
@@ -191,6 +178,13 @@ export class ProjectStore {
   private savedDepth = new Map<string, number>();
   private listeners = new Set<() => void>();
   private strokeBefore: Map<string, Snapshot> | null = null;
+  /**
+   * The snapshot each slice had when the last transaction closed. The next one
+   * reuses it, rather than cloning the whole project again, wherever the
+   * slice's fingerprint shows it is unchanged. Undo entries share these
+   * clones, so none of them may ever become live state.
+   */
+  private committed = new Map<string, Snapshot>();
   private strokeLabel = "";
   private txDepth = 0;
   private persistTimer: number | null = null;
@@ -200,7 +194,16 @@ export class ProjectStore {
    * is why a desktop project has no storage ceiling.
    */
   private persister: ((project: ProjectData) => void) | null = null;
+  /** Bumped by every notification, previews included. */
   version = 0;
+  /**
+   * Bumped by every notification except a preview. A preview is a gesture in
+   * flight — a drag, a scale, a pan — that touches only the objects it names,
+   * so anything that does not show those live can wait for the gesture to end.
+   */
+  revision = 0;
+  /** The version at which each object was last changed by a preview. */
+  readonly previewed = new Map<string, number>();
   storageWarning: string | null = null;
 
   constructor(project?: ProjectData) {
@@ -220,14 +223,28 @@ export class ProjectStore {
 
   getVersion = (): number => this.version;
 
+  getRevision = (): number => this.revision;
+
   private emit(): void {
     this.version += 1;
+    this.revision += 1;
     for (const fn of this.listeners) fn();
   }
 
-  /** Notify listeners after an in-place mutation made inside an open stroke. */
-  touch(): void {
-    this.emit();
+  /** Notifies a change confined to the transforms of `ids`, or to the camera when empty. */
+  private emitPreview(ids: readonly string[]): void {
+    this.version += 1;
+    for (const id of ids) this.previewed.set(id, this.version);
+    for (const fn of this.listeners) fn();
+  }
+
+  /**
+   * Notify listeners after an in-place mutation made inside an open stroke.
+   * Naming the objects changed makes it a preview.
+   */
+  touch(ids?: readonly string[]): void {
+    if (ids) this.emitPreview(ids);
+    else this.emit();
   }
 
   setStatus(status: string): void {
@@ -380,7 +397,7 @@ export class ProjectStore {
     if (!this.strokeBefore) return;
     const before = this.strokeBefore;
     this.strokeBefore = null;
-    for (const [slice, snap] of before) this.writeSlice(slice, snap.clone);
+    for (const [slice, snap] of before) this.writeSlice(slice, clone(snap.clone));
     this.emit();
   }
 
@@ -501,21 +518,33 @@ export class ProjectStore {
     const out = new Map<string, Snapshot>();
     for (const slice of this.sliceKeys()) {
       const live = this.readSlice(slice);
-      out.set(slice, { fp: fingerprint(live), clone: clone(live) });
+      const fp = fingerprint(slice, live);
+      const kept = this.committed.get(slice);
+      // An asset fingerprint abbreviates the payloads, so only an exact one
+      // can stand in for the clone.
+      const reusable = kept && kept.fp === fp && slice !== "assets";
+      out.set(slice, reusable ? kept : { fp, clone: clone(live) });
     }
     return out;
   }
 
   private diff(before: Map<string, Snapshot>): SliceChange[] {
     const changes: SliceChange[] = [];
+    const committed = new Map<string, Snapshot>();
     const slices = new Set([...before.keys(), ...this.sliceKeys()]);
     for (const slice of slices) {
       const prev = before.get(slice);
       const live = this.readSlice(slice);
-      const fp = fingerprint(live);
-      if (prev && prev.fp === fp) continue;
-      changes.push({ slice, before: prev ? prev.clone : null, after: clone(live) });
+      const fp = fingerprint(slice, live);
+      if (prev && prev.fp === fp) {
+        committed.set(slice, prev);
+        continue;
+      }
+      const after = clone(live);
+      if (live !== null) committed.set(slice, { fp, clone: after });
+      changes.push({ slice, before: prev ? prev.clone : null, after });
     }
+    this.committed = committed;
     return changes;
   }
 
@@ -593,11 +622,6 @@ export class ProjectStore {
   setSelection(ids: string[]): void {
     const view = this.view;
     view.selection = [...new Set(ids)];
-    if (view.selection.length === 1) {
-      const obj = this.selection[0];
-      if (obj?.prefab) this.ui.inspectorTab = "prefab";
-      else if (this.ui.inspectorTab === "prefab") this.ui.inspectorTab = "object";
-    }
     this.emit();
   }
 
@@ -611,7 +635,7 @@ export class ProjectStore {
 
   setCamera(camera: Partial<ViewState["camera"]>): void {
     Object.assign(this.view.camera, camera);
-    this.emit();
+    this.emitPreview([]);
   }
 
   /** Brings the selection into view, or the whole scene when nothing is selected. */
@@ -622,8 +646,6 @@ export class ProjectStore {
 
   setActiveLayer(id: string): void {
     this.view.activeLayerId = id;
-    const layer = this.scene?.layers.find((l) => l.id === id);
-    if (layer?.kind === "tile") this.ui.inspectorTab = "tile";
     this.emit();
   }
 
@@ -895,7 +917,6 @@ export class ProjectStore {
       },
       data: {},
     });
-    if (id) this.setUi({ inspectorTab: "object" });
     return id;
   }
 
@@ -1027,7 +1048,7 @@ export class ProjectStore {
     if (!obj) return;
     obj.x = x;
     obj.y = y;
-    this.emit();
+    this.emitPreview([id]);
   }
 
   reparent(ids: string[], parentId: string | null, index?: number): void {
@@ -1284,7 +1305,6 @@ export class ProjectStore {
     });
 
     const relinked = 1 + (options.siblingIds?.length ?? 0);
-    this.ui.inspectorTab = "prefab";
     this.setStatus(
       `Wrote ${prefabFilePath(name)} — ${relinked} instance(s) now resolve from it`,
     );
@@ -1390,7 +1410,6 @@ export class ProjectStore {
     this.views.delete(scene.key);
     this.ensureView(scene);
     this.view.selection = [rootId];
-    this.ui.inspectorTab = "prefab";
     this.ui.tool = "select";
     this.ui.placement = null;
     this.setStatus(`Editing ${prefabFilePath(name)} — scene documents are unaffected until save`);
@@ -2057,9 +2076,11 @@ function clone<T>(value: T): T {
 
 /**
  * Cheap change detection. Asset payloads are compared by length + prefix so a
- * transaction never has to walk megabytes of base64.
+ * transaction never has to walk megabytes of base64. Only assets carry them,
+ * and a replacer doubles the cost of every other slice, so they go without.
  */
-function fingerprint(value: unknown): string {
+function fingerprint(slice: string, value: unknown): string {
+  if (slice !== "assets") return JSON.stringify(value);
   return JSON.stringify(value, (key, val) =>
     key === "url" && typeof val === "string" && val.length > 128
       ? `#${val.length}:${val.slice(0, 48)}`

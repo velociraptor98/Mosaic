@@ -23,8 +23,16 @@ export function useEditor(): EditorContextValue {
   return ctx;
 }
 
-/** Re-renders the caller whenever the store changes. */
+/**
+ * Re-renders the caller whenever the store changes, except for previews: a
+ * drag or pan in flight is caught up on when the gesture ends.
+ */
 export function useStoreVersion(store: ProjectStore): number {
+  return useSyncExternalStore(store.subscribe, store.getRevision);
+}
+
+/** Re-renders on previews too, for the few panels that show transforms live. */
+export function useLiveStoreVersion(store: ProjectStore): number {
   return useSyncExternalStore(store.subscribe, store.getVersion);
 }
 

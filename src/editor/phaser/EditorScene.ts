@@ -1,5 +1,5 @@
 import Phaser from "phaser";
-import { resolveObject, resolvePrefab, resolvedIndex } from "../../shared/prefabs";
+import { resolveObject, resolvePrefab } from "../../shared/prefabs";
 import { worldTransform } from "../../shared/transform";
 import type { Layer, SceneObject, TileLayer } from "../../shared/types";
 import type { EditorBridge } from "../bridge";
@@ -31,19 +31,20 @@ const HANDLE_SIZE = 8;
 const SNAP_THRESHOLD_PX = 6;
 
 /**
- * Canvas gizmos, from the reference document's ramps. The palette is
- * deliberately monochrome, so the gizmos are told apart by VALUE and by line
- * style (bodies are dashed) rather than by inventing new hues.
+ * Canvas gizmos, from the Tokyo Night ramps in tokens.css. Everything that is
+ * about the selection is the one blue, told apart by VALUE and by line style
+ * (bodies are dashed) rather than by more hues; containers take the second
+ * accent, as they do in the panels.
  */
 const INK = {
-  grid: 0x1d1f20,
-  bounds: 0x5980a6, // accent
-  selection: 0x5980a6, // accent
-  handle: 0x2c455d, // accent-800
-  body: 0x1d2d3d, // accent-900, dashed
-  guide: 0x94bce3, // accent-400
-  marquee: 0x5980a6, // accent
-  container: 0x728fab, // accent-2
+  grid: 0x16161e, // bg_dark
+  bounds: 0x7aa2f7, // accent
+  selection: 0x7aa2f7, // accent
+  handle: 0x3e4e75, // accent-400
+  body: 0x2f3954, // accent-300, dashed
+  guide: 0xafc7fa, // accent-800
+  marquee: 0x7aa2f7, // accent
+  container: 0xbb9af7, // accent-2
 } as const;
 
 /** Phaser's Graphics has no dash support; bodies want one. */
@@ -118,8 +119,8 @@ export class EditorScene extends Phaser.Scene {
   private marquee = { x: 0, y: 0, w: 0, h: 0 };
   private guides: { x: number | null; y: number | null } = { x: null, y: null };
   /** Prefab resolution memo, rebuilt only when the store actually changes. */
-  private resolvedCache = new Map<string, SceneObject>();
-  private resolvedVersion = -1;
+  private resolvedCache = new Map<string, { obj: SceneObject; at: number }>();
+  private resolvedRevision = -1;
   private altDown = false;
   private spaceDown = false;
   /** The last frame request answered; see ProjectStore.frameSelection. */
@@ -167,20 +168,25 @@ export class EditorScene extends Phaser.Scene {
 
   /**
    * The overlay redraws every frame, so resolution is memoised per store
-   * version rather than cloning prefab instances 60 times a second.
+   * revision rather than cloning prefab instances 60 times a second. A preview
+   * (a drag in flight) re-resolves only the objects it moved.
    */
   private resolved(obj: SceneObject): SceneObject {
     if (!obj.prefab) return obj;
-    if (this.resolvedVersion !== this.store.version) {
+    if (this.resolvedRevision !== this.store.revision) {
       this.resolvedCache.clear();
-      this.resolvedVersion = this.store.version;
+      this.resolvedRevision = this.store.revision;
     }
-    let hit = this.resolvedCache.get(obj.id);
-    if (!hit) {
-      hit = resolveObject(this.store.project, obj);
-      this.resolvedCache.set(obj.id, hit);
-    }
-    return hit;
+    const hit = this.resolvedCache.get(obj.id);
+    if (hit && hit.at >= (this.store.previewed.get(obj.id) ?? 0)) return hit.obj;
+    const resolved = resolveObject(this.store.project, obj);
+    this.resolvedCache.set(obj.id, { obj: resolved, at: this.store.version });
+    return resolved;
+  }
+
+  /** Every object in the scene, resolved — `resolvedIndex`, through the memo. */
+  private resolvedIndex(scene: { objects: SceneObject[] }): Map<string, SceneObject> {
+    return new Map(scene.objects.map((o) => [o.id, this.resolved(o)]));
   }
 
   update(): void {
@@ -367,7 +373,7 @@ export class EditorScene extends Phaser.Scene {
     const scene = this.store.scene!;
     // Resolved, so a prefab instance composes its DEFINITION's scale and
     // rotation rather than the stale copy stored on the instance.
-    const index = resolvedIndex(this.store.project, scene);
+    const index = this.resolvedIndex(scene);
     const seen = new Set<string>();
     const layerDepth = new Map(scene.layers.map((l, i) => [l.id, i]));
 
@@ -592,7 +598,8 @@ export class EditorScene extends Phaser.Scene {
     const scene = this.store.scene;
     if (!scene) return;
     for (const obj of scene.objects) {
-      if (!obj.prefab || this.store.resolvePrefab(obj.prefab)) continue;
+      // The memo hands back the raw object exactly when its definition is gone.
+      if (!obj.prefab || this.resolved(obj) !== obj) continue;
       const world = worldTransform(obj, this.selectionIndex(scene));
       g.lineStyle(1.5 / zoom, INK.body, 0.9);
       dashedRect(g, world.x - 16, world.y - 16, 32, 32, 5 / zoom);
@@ -601,12 +608,13 @@ export class EditorScene extends Phaser.Scene {
     }
   }
 
-  private indexCache: { version: number; map: Map<string, SceneObject> } | null = null;
+  private indexCache: { revision: number; map: Map<string, SceneObject> } | null = null;
 
+  /** Raw objects by id. A preview moves objects in place, so it keeps this valid. */
   private selectionIndex(scene: { objects: SceneObject[] }): Map<string, SceneObject> {
-    if (this.indexCache?.version !== this.store.version) {
+    if (this.indexCache?.revision !== this.store.revision) {
       this.indexCache = {
-        version: this.store.version,
+        revision: this.store.revision,
         map: new Map(scene.objects.map((o) => [o.id, o])),
       };
     }
@@ -958,7 +966,7 @@ export class EditorScene extends Phaser.Scene {
     const nextH = Math.max(4, origin.h * Math.abs(origin.scaleY) + dy * signY * 2);
     obj.scaleX = Math.round((nextW / origin.w) * 100) / 100;
     obj.scaleY = Math.round((nextH / origin.h) * 100) / 100;
-    this.store.touch();
+    this.store.touch([obj.id]);
   }
 
   /**

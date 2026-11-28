@@ -1,13 +1,10 @@
 import { useRef, useState } from "react";
-import { prefabUsage } from "../../shared/propagate";
 import { imageSize, readFileAsDataUrl } from "../assets/slice";
 import type { AnimDef, AssetDef } from "../../shared/types";
 import { AnimPreview } from "./AnimPreview";
 import { NewPrefabDialog } from "./dialogs/NewPrefabDialog";
 import { NumberField, TextField } from "./fields";
-import { useEditor, useScripts, useStoreVersion } from "./context";
-import { sourceFiles } from "../scripts/parse";
-import { platform } from "../platform";
+import { useEditor, useStoreVersion } from "./context";
 
 export function BottomDock() {
   const { store } = useEditor();
@@ -28,18 +25,11 @@ export function BottomDock() {
         >
           Animation
         </button>
-        <button
-          className={store.ui.dockTab === "scripts" ? "active" : ""}
-          onClick={() => store.setUi({ dockTab: "scripts" })}
-        >
-          Scripts
-        </button>
         <div className="tabs-spacer" />
       </div>
       <div className="panel-body">
         {store.ui.dockTab === "assets" && <AssetBrowser />}
         {store.ui.dockTab === "anim" && <AnimEditor />}
-        {store.ui.dockTab === "scripts" && <ScriptBrowser />}
       </div>
     </section>
   );
@@ -68,49 +58,9 @@ function AssetBrowser() {
         <button className="ghost" onClick={() => openDialog("atlas")}>
           Create atlas…
         </button>
-        <button className="ghost" onClick={() => openDialog("export")}>
-          Code…
-        </button>
       </div>
 
       <div className="asset-grid">
-        {/* Instances come from here onto the canvas. The count is how you know
-            what a change to the definition is about to touch. */}
-        {store.project.prefabs.map((prefab) => {
-          const count = prefabUsage(store.project, prefab.name).reduce((n, u) => n + u.count, 0);
-          return (
-            <div key={prefab.name} className="asset-tile-wrap">
-              <button
-                className={`asset-tile prefab ${placement?.kind === "prefab" && placement.id === prefab.name ? "active" : ""}`}
-                onClick={() =>
-                  store.setUi({ tool: "place", placement: { kind: "prefab", id: prefab.name } })
-                }
-                title={
-                  prefab.base
-                    ? `Variant of ${prefab.base} — inherits everything it does not state`
-                    : `Drag onto the canvas to place an instance · ${prefab.exposed.length} field(s) editable per instance`
-                }
-              >
-                <span className="swatch prefab-swatch">{prefab.base ? "◈" : "◆"}</span>
-                <span className="asset-name">{prefab.name}</span>
-                <span className="asset-meta">
-                  {prefab.base
-                    ? `variant · ${Object.keys(prefab.diff ?? {}).length} differ`
-                    : `${prefab.exposed.length} exposed`}
-                  {count > 0 ? ` · ${count}×` : ""}
-                </span>
-              </button>
-              <button
-                className="mini edit-def"
-                title="Edit the definition on an isolated stage"
-                onClick={() => store.openPrefab(prefab.name)}
-              >
-                ◆
-              </button>
-            </div>
-          );
-        })}
-
         {assets.map((asset) => (
           <div key={asset.id} className="asset-tile-wrap">
             <button
@@ -119,7 +69,7 @@ function AssetBrowser() {
                 // A map is not placed like a sprite: it goes in as layers.
                 if (asset.kind === "tilemap") {
                   store.addTilemap(asset.key);
-                  store.setUi({ inspectorTab: "tile" });
+                  store.setSelection([]);
                   return;
                 }
                 store.setUi({ tool: "place", placement: { kind: "asset", id: asset.id } });
@@ -448,67 +398,3 @@ function AnimEditor() {
  * does the editor understand about it", so every file is listed with its
  * classes, and a class backing a prefab says so.
  */
-function ScriptBrowser() {
-  const { store, workspace } = useEditor();
-  useScripts(workspace.scripts);
-  useStoreVersion(store);
-
-  const files = sourceFiles(workspace.scripts.index);
-  const boundByClass = new Map(
-    store.project.prefabs.filter((p) => p.source).map((p) => [p.name, p]),
-  );
-  const root = workspace.location?.root ?? "";
-
-  if (!files.length) {
-    return (
-      <div className="empty">
-        No source files in <code>{store.project.config.paths.src}/</code>.
-      </div>
-    );
-  }
-
-  return (
-    <div className="script-browser">
-      {files.map((file) => (
-        <div key={file.src} className="script-file">
-          <div className="script-file-head">
-            <button
-              className="link"
-              onClick={() => void platform.openInEditor(root, file.src)}
-              title="Open in your own editor"
-            >
-              {file.src}
-            </button>
-            <span className="note">
-              {file.classes.length} class{file.classes.length === 1 ? "" : "es"}
-            </span>
-          </div>
-          {file.classes.map((cls) => {
-            const bound = boundByClass.get(cls.name);
-            return (
-              <div key={cls.name} className="script-class">
-                <button
-                  className="link"
-                  onClick={() => void platform.openInEditor(root, cls.src, cls.line)}
-                >
-                  {cls.name}
-                </button>
-                <span className="note">{cls.base ? `extends ${cls.base}` : "no base class"}</span>
-                {bound && (
-                  <span className="chip on" title={`Instances construct ${cls.name} from ${cls.src}`}>
-                    bound to prefab
-                  </span>
-                )}
-                {!bound && cls.ctorParams && (
-                  <span className="note">
-                    ({cls.ctorParams.join(", ")})
-                  </span>
-                )}
-              </div>
-            );
-          })}
-        </div>
-      ))}
-    </div>
-  );
-}

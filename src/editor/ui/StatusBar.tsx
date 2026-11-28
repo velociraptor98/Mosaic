@@ -5,13 +5,12 @@ import { platform } from "../platform";
 import { useEditor, useStoreVersion, useWorkspace } from "./context";
 
 export function StatusBar() {
-  const { store, workspace } = useEditor();
+  const { store, workspace, openDialog } = useEditor();
   useStoreVersion(store);
   useWorkspace(workspace);
   const fileRef = useRef<HTMLInputElement>(null);
   const desktop = platform.canOpenProjects;
 
-  const stack = store.stack();
   const errors = store.validate().filter((i) => i.level === "error").length;
   const scene = store.scene;
   const doc = store.prefabDoc;
@@ -21,15 +20,21 @@ export function StatusBar() {
       <span className="status-text">{store.ui.status}</span>
       {store.storageWarning && <span className="warn">{store.storageWarning}</span>}
       <div className="toolbar-spacer" />
+      {workspace.issues.length > 0 && (
+        <span className="warn" title={workspace.issues.join("\n")}>
+          {workspace.issues.length} issue(s) reading this folder
+        </span>
+      )}
+      {platform.canImportPhaser && workspace.deferredWrite && (
+        <button className="mini" onClick={() => openDialog("importphaser")}>
+          Import a scene…
+        </button>
+      )}
       {errors > 0 && <span className="warn">{errors} validation error(s)</span>}
       <span>
         {doc
           ? `${scene?.objects.length ?? 0} parts · ${doc.exposed.length} exposed`
           : `${scene?.objects.length ?? 0} objects · ${scene?.layers.length ?? 0} layers`}
-      </span>
-      <span title={doc ? "Undo depth on this prefab's own stack" : "Undo depth on this scene's own stack"}>
-        undo {stack.depth}
-        {store.isDirty(store.docKey) ? " · modified" : ""}
       </span>
       {desktop && workspace.install?.running && (
         <span className="warn" title="Dependency install is running in the background">
@@ -50,15 +55,6 @@ export function StatusBar() {
                 ? `saved ${new Date(workspace.lastSavedAt).toLocaleTimeString()}`
                 : "not saved yet"}
           </span>
-          <button className="mini" onClick={() => void workspace.saveNow()}>
-            Save now
-          </button>
-          <button className="mini" onClick={() => void workspace.reload()}>
-            Reload
-          </button>
-          <button className="mini" onClick={() => workspace.close()}>
-            Close project
-          </button>
         </>
       ) : (
         <>

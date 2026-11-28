@@ -120,7 +120,7 @@ export function prefabToScene(
     settings: {
       width: geometry.width,
       height: geometry.height,
-      backgroundColor: "#f2f2f3",
+      backgroundColor: "#24283b", // Tokyo Night storm: a stage, set off from the canvas mat
       gravityY: 0,
       gridSize: project.config.tile || 32,
     },

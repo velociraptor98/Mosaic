@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Tool } from "../store/project";
 import { MosaicMark } from "./Logo";
-import { useEditor, useStoreVersion } from "./context";
+import { useEditor, useLiveStoreVersion } from "./context";
 
 const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
   { id: "select", label: "Select", key: "V", hint: "Click, marquee, drag handles" },
@@ -10,7 +10,7 @@ const TOOLS: { id: Tool; label: string; key: string; hint: string }[] = [
 
 export function Toolbar() {
   const { store, bridge } = useEditor();
-  useStoreVersion(store);
+  useLiveStoreVersion(store);
   const [cursor, setCursor] = useState({ x: 0, y: 0, col: -1, row: -1 });
   const [snapped, setSnapped] = useState(false);
 

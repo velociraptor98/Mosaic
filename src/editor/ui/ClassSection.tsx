@@ -4,53 +4,25 @@ import { className, isGeneratedPath, prefabClassPath } from "../export/generate"
 import { platform } from "../platform";
 import type { ScriptProperty } from "../scripts/parse";
 import { CheckField, NumberField, SelectField, TextField } from "./fields";
-import { useEditor, useScripts, useStoreVersion } from "./context";
+import { useEditor, useScripts } from "./context";
+import { Section } from "./Section";
 
 /**
  * Workflow — reading the code behind an object.
  *
- * A prefab is backed by a class in your own source tree. This tab lists the
- * fields that class marks \`@editable\`, and every value shown lives in the
+ * A prefab is backed by a class in your own source tree. This section lists
+ * the fields that class marks \`@editable\`, and every value shown lives in the
  * scene file while every field shown lives in the class. Editing source
- * happens in your own editor: this panel is a reader with an "Open" button,
- * not a code editor.
+ * happens in your own editor: this is a reader with an "Open" button, not a
+ * code editor. Objects with no class show nothing.
  */
-export function ScriptsTab() {
+export function ClassSection({ obj }: { obj: SceneObject }) {
   const { store, workspace } = useEditor();
-  useStoreVersion(store);
   useScripts(workspace.scripts);
 
-  const selection = store.selection;
-  if (!selection.length) {
-    return (
-      <div className="empty">Nothing selected.</div>
-    );
-  }
-
-  if (!platform.canOpenProjects) {
-    return (
-      <div className="empty">Only available in the desktop app.</div>
-    );
-  }
-
-  const obj = selection[0];
-  if (!obj.prefab && !store.prefabDoc) {
-    return (
-      <div className="empty">{obj.name} has no class.</div>
-    );
-  }
-
-  return (
-    <div className="stack scripts-panel">
-      {selection.length > 1 && (
-        <div className="hint">
-          {selection.length} objects selected — showing {obj.name}'s class.
-        </div>
-      )}
-      {workspace.scripts.loading && <div className="hint">Indexing src/…</div>}
-      <ClassProps obj={obj} />
-    </div>
-  );
+  if (!platform.canOpenProjects) return null;
+  if (!obj.prefab && !store.prefabDoc) return null;
+  return <ClassProps obj={obj} />;
 }
 
 /**
@@ -96,15 +68,18 @@ function ClassProps({ obj }: { obj: SceneObject }) {
   const stale = Object.keys(own).filter((key) => !declared.has(key));
 
   return (
-    <>
-      <div className="section-title">
-        {where.cls} <span className="count">class</span>
-        {cls && (
+    <Section
+      id="class"
+      title={where.cls}
+      aside={
+        cls && (
           <button className="mini add" onClick={() => void registry.openExternal(cls.src, cls.line)}>
             Open ↗
           </button>
-        )}
-      </div>
+        )
+      }
+    >
+      {registry.loading && <div className="hint">Indexing src/…</div>}
       {!cls && (
         <div className="hint">
           <code>{where.src}</code> is written on the next save.
@@ -223,7 +198,7 @@ function ClassProps({ obj }: { obj: SceneObject }) {
           </button>
         </div>
       ))}
-    </>
+    </Section>
   );
 }
 
